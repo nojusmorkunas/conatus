@@ -1,5 +1,5 @@
 // Relative imports keep the parser usable in the browser, API, and tests.
-import { firstOccurrence, parseRecurrence } from "../recurrence";
+import { firstOccurrence, firstOccurrenceFrom, parseRecurrence } from "../recurrence";
 import { matchDate } from "./date-phrases";
 import { cleanWord, numberValue, ordinalValue, WEEKDAY_NAMES, weekdayIndex } from "./english";
 import { matchDuration, matchTime } from "./time-phrases";
@@ -147,6 +147,8 @@ export function parseQuickAddPreview(input: string, opts: ParseOptions): { parse
   }
 
   let dateEnd = -1;
+  // The date as typed. Next to a repeat it says when the repeat starts.
+  let startDate: string | null = null;
   let defaultTime = false;
   const leadingReminder = words[0] === "remind" && words[1] === "me" && words[2] === "to";
   for (let i = leadingReminder ? 3 : 0; i < words.length; i++) {
@@ -208,9 +210,9 @@ export function parseQuickAddPreview(input: string, opts: ParseOptions): { parse
     }
     const repeat = matchRecurrence(source, words, i, opts.today, monthFirst);
     if (repeat) {
-      if (!parsed.dueDate && repeat.rule) {
+      if (!parsed.recurrence && repeat.rule) {
         parsed.recurrence = repeat.rule;
-        parsed.dueDate = firstOccurrence(repeat.rule, opts.today);
+        parsed.dueDate ??= firstOccurrence(repeat.rule, opts.today);
         consume(i, repeat.length, "recurrence", repeat.rule);
         dateEnd = i + repeat.length;
       }
@@ -230,18 +232,19 @@ export function parseQuickAddPreview(input: string, opts: ParseOptions): { parse
     if (w === "at" && numberValue(words[i + 1] ?? "") !== null) { i++; continue; }
     const period = dayPart(words, i, dateEnd === i);
     if (period && (!parsed.dueTime || defaultTime) && (!period.today || !parsed.dueDate)) {
-      if (period.today) parsed.dueDate = opts.today;
+      if (period.today) startDate = parsed.dueDate = opts.today;
       parsed.dueTime = period.time;
       defaultTime = true;
       consume(i, period.length, period.today ? "date" : "time", period.today ? opts.today : period.time);
       i += period.length - 1;
       continue;
     }
-    if (!parsed.dueDate) {
-      const skip = w === "due" ? (words[i + 1] === "by" ? 2 : 1) : w === "by" ? 1 : 0;
+    if (!startDate) {
+      const starting = parsed.recurrence && /^(starting|from)$/.test(w);
+      const skip = starting ? (["on", "from"].includes(words[i + 1]) ? 2 : 1) : w === "due" ? (words[i + 1] === "by" ? 2 : 1) : w === "by" ? 1 : 0;
       const match = matchDate(words, i + skip, opts.today, monthFirst);
       if (match) {
-        parsed.dueDate = match.date;
+        startDate = parsed.dueDate = match.date;
         consume(i, skip + match.length, "date", match.date);
         dateEnd = i + skip + match.length;
         i += skip + match.length - 1;
@@ -249,6 +252,7 @@ export function parseQuickAddPreview(input: string, opts: ParseOptions): { parse
     }
   }
 
+  if (parsed.recurrence && startDate) parsed.dueDate = firstOccurrenceFrom(parsed.recurrence, startDate);
   if (leadingReminder && (parsed.dueDate || parsed.dueTime) && !parsed.recurrence) {
     parsed.reminderAt = (parsed.dueDate ?? opts.today) + "T" + (parsed.dueTime ?? "09:00");
     for (const token of tokens) if (token.kind === "date" || token.kind === "time") { token.kind = "reminder"; token.value = parsed.reminderAt; }

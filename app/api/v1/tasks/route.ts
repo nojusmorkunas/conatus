@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 
 import { POST as createTask } from "@/app/api/tasks/route";
 import { withIdempotency } from "@/lib/api/idempotency";
@@ -106,12 +106,9 @@ export async function GET(request: Request) {
     conditions.push(inArray(tasks.id, matchingLinks.map((link) => link.taskId)));
   }
   if (cursor) {
-    const cursorDate = new Date(cursor.updatedAt);
+    // A row comparison, unlike the same condition spelled with "or", can use the index.
     conditions.push(
-      or(
-        lt(tasks.updatedAt, cursorDate),
-        and(eq(tasks.updatedAt, cursorDate), lt(tasks.id, cursor.id)),
-      )!,
+      sql`(${tasks.updatedAt}, ${tasks.id}) < (${cursor.updatedAt}::timestamp, ${cursor.id}::uuid)`,
     );
   }
 

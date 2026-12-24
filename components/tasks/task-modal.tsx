@@ -32,6 +32,18 @@ import type { ProjectMember, TaskWithLabels } from "./types";
 type Comment = CommentEntity;
 type Attachment = typeof attachmentsTable.$inferSelect;
 
+// Comments typed but not sent, by task, so closing the window doesn't lose them.
+const commentDrafts = new Map<string, string>();
+
+/** Runs [save] when the component goes away: Escape and the back button close the window without a blur. */
+function useSaveOnClose(save: () => void) {
+  const latest = useRef(save);
+  useEffect(() => {
+    latest.current = save;
+  });
+  useEffect(() => () => latest.current(), []);
+}
+
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -197,6 +209,7 @@ function TaskDialog({ task, members = [], currentUserId, today, dateFormat, onCl
 
   function saveTitle() { setEditingTitle(false); const content = title.trim(); if (content && content !== task.content) patch({ content }); else setTitle(task.content); }
   function saveDescription() { setEditingDescription(false); if (description !== (task.description ?? "")) patch({ description }); }
+  useSaveOnClose(() => { if (editingTitle) saveTitle(); if (editingDescription) saveDescription(); });
   function addComment(content: string) { writes.notes.addComment(task.id, null, content, currentUserId); }
   function addReminder() { if (!Number.isFinite(new Date(reminderValue).getTime())) return; writes.notes.addReminder(task.id, new Date(reminderValue).toISOString()); setReminderValue(""); setAddingReminder(false); }
   async function uploadFile(file: File) { setUploading(true); await onServer(async (id) => { const body = new FormData(); body.set("taskId", id); body.set("file", file); const response = await fetch("/api/attachments", { method: "POST", body }); if (response.ok) { const attachment = await response.json(); setAttachments((list) => [...list, attachment]); } return response; }); setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ""; }
@@ -218,7 +231,7 @@ function TaskDialog({ task, members = [], currentUserId, today, dateFormat, onCl
           <div className="ml-9 mt-2">{editingDescription ? <Textarea autoFocus value={description} onChange={(e) => setDescription(e.target.value)} onBlur={saveDescription} /> : <ClickToEdit label="Edit description" text={task.description || "Description"} className={cn("whitespace-pre-wrap text-base sm:text-sm", task.description ? "text-muted-foreground" : "text-muted-foreground/60")} onEdit={() => setEditingDescription(true)} />}</div>
           <section className="mt-6"><div className="flex items-center gap-1"><Button type="button" variant="ghost" size="icon-xs" aria-label="Toggle sub-tasks" onClick={() => setSubtasksOpen((value) => !value)}>{subtasksOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</Button><h3 className="text-base font-medium sm:text-sm">Sub-tasks</h3>{subtasks.length > 0 && <span className="text-base text-muted-foreground sm:text-sm">{done}/{subtasks.length}</span>}</div>{subtasksOpen && <><div>{subtasks.map((subtask) => <div key={subtask.id} className="flex items-center gap-2 border-b py-2"><TaskCheckbox priority={subtask.priority} checked={subtask.isCompleted} onToggle={() => toggleCompleted(subtask)} /><span className={cn("text-base sm:text-sm", subtask.isCompleted && "line-through text-muted-foreground")}>{subtask.content}</span></div>)}</div>{!task.isCompleted && <TaskAddForm projectId={task.projectId} sectionId={task.sectionId} parentId={task.id} today={today}  onError={() => setError("That didn't work. Try again.")} />}</>}</section>
           <section className="mt-6"><h3 className="text-base font-medium sm:text-sm">Comments {comments.length > 0 && <span className="text-muted-foreground">{comments.length}</span>}</h3>{attachments.map((attachment) => <div key={attachment.id} className="group flex items-center justify-between gap-2 rounded-md p-2 hover:bg-muted/50"><a href={`/api/attachments/${attachment.id}`} className="truncate text-base underline-offset-2 hover:underline sm:text-sm">{attachment.filename}</a><div className="flex shrink-0 items-center gap-2"><span className="text-xs text-muted-foreground">{formatSize(attachment.size)}</span><Button variant="ghost" size="icon-xs" aria-label="Delete attachment" className="opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100" disabled={!online} onClick={() => void deleteAttachment(attachment)}><Trash2 className="size-3.5" /></Button></div></div>)}{comments.map((comment) => <CommentRow key={comment.id} comment={comment} author={members.find((member) => member.id === comment.userId)?.username} canEdit={comment.userId === currentUserId} onEdit={(content) => writes.notes.editComment(comment, content)} onDelete={() => writes.notes.deleteComment(comment)} />)}</section>
-          <CommentInput avatar={avatar} onSubmit={addComment} onAttachment={(file) => void uploadFile(file)} uploading={uploading} online={online} fileInputRef={fileInputRef} />
+          <CommentInput taskId={task.id} avatar={avatar} onSubmit={addComment} onAttachment={(file) => void uploadFile(file)} uploading={uploading} online={online} fileInputRef={fileInputRef} />
           {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
         </div>
         <div className="w-full shrink-0 border-t bg-muted/20 px-3 py-2 sm:px-4 md:w-64 md:overflow-y-auto md:border-t-0 md:border-l">
@@ -256,12 +269,15 @@ function RailRow({ label, children }: { label: ReactNode; children: ReactNode })
 function CommentRow({ comment, author, canEdit, onEdit, onDelete }: { comment: Comment; author?: string; canEdit: boolean; onEdit: (content: string) => void; onDelete: () => void }) {
   const [editing, setEditing] = useState(false); const [content, setContent] = useState(comment.content);
   const { dateFormat } = useDatePreferences();
-  function submit(event: FormEvent) { event.preventDefault(); setEditing(false); if (content.trim() && content !== comment.content) onEdit(content.trim()); }
-  if (editing) return <form onSubmit={submit} className="py-2"><Textarea autoFocus value={content} onChange={(e) => setContent(e.target.value)} onBlur={submit} /></form>;
+  function save() { setEditing(false); if (content.trim() && content !== comment.content) onEdit(content.trim()); }
+  useSaveOnClose(() => { if (editing) save(); });
+  if (editing) return <div className="py-2"><Textarea autoFocus value={content} onChange={(e) => setContent(e.target.value)} onBlur={save} /></div>;
   return <div className="group flex items-start gap-2 py-2"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{author?.charAt(0).toUpperCase() ?? "?"}</span><div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><p className="text-xs"><span className="font-medium">{author ?? "Member"}</span> <span className="text-muted-foreground">{formatDateTime(new Date(comment.createdAt), dateFormat)}</span></p>{canEdit && <span className="flex opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"><Button variant="ghost" size="icon-xs" aria-label="Edit comment" onClick={() => setEditing(true)}><Pencil className="size-3.5" /></Button><Button variant="ghost" size="icon-xs" aria-label="Delete comment" onClick={onDelete}><Trash2 className="size-3.5" /></Button></span>}</div><p className="whitespace-pre-wrap text-base sm:text-sm">{comment.content}</p></div></div>;
 }
 
-function CommentInput({ avatar, onSubmit, onAttachment, uploading, online, fileInputRef }: { avatar: string; onSubmit: (content: string) => void; onAttachment: (file: File) => void; uploading: boolean; online: boolean; fileInputRef: RefObject<HTMLInputElement | null> }) {
-  const [content, setContent] = useState(""); function submit(event: FormEvent) { event.preventDefault(); if (!content.trim()) return; onSubmit(content.trim()); setContent(""); }
-  return <div className="mt-2 flex items-center gap-2"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{avatar}</span><form onSubmit={submit} className="flex flex-1 items-center gap-1 rounded-full border px-3 py-1.5 focus-within:ring-1 focus-within:ring-ring"><input className="min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm" placeholder="Comment" value={content} onChange={(e) => setContent(e.target.value)} /><Button type="button" variant="ghost" size="icon-xs" aria-label="Add attachment" title={online ? undefined : "Needs a connection"} disabled={uploading || !online} onClick={() => fileInputRef.current?.click()}><Paperclip className="size-3.5" /></Button><input ref={fileInputRef} type="file" className="hidden" disabled={uploading} onChange={(e) => { const file = e.target.files?.[0]; if (file) onAttachment(file); }} /></form></div>;
+function CommentInput({ taskId, avatar, onSubmit, onAttachment, uploading, online, fileInputRef }: { taskId: string; avatar: string; onSubmit: (content: string) => void; onAttachment: (file: File) => void; uploading: boolean; online: boolean; fileInputRef: RefObject<HTMLInputElement | null> }) {
+  const [content, setContent] = useState(() => commentDrafts.get(taskId) ?? "");
+  function edit(value: string) { setContent(value); if (value) commentDrafts.set(taskId, value); else commentDrafts.delete(taskId); }
+  function submit(event: FormEvent) { event.preventDefault(); if (!content.trim()) return; onSubmit(content.trim()); edit(""); }
+  return <div className="mt-2 flex items-center gap-2"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{avatar}</span><form onSubmit={submit} className="flex flex-1 items-center gap-1 rounded-full border px-3 py-1.5 focus-within:ring-1 focus-within:ring-ring"><input className="min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm" placeholder="Comment" value={content} onChange={(e) => edit(e.target.value)} /><Button type="button" variant="ghost" size="icon-xs" aria-label="Add attachment" title={online ? undefined : "Needs a connection"} disabled={uploading || !online} onClick={() => fileInputRef.current?.click()}><Paperclip className="size-3.5" /></Button><input ref={fileInputRef} type="file" className="hidden" disabled={uploading} onChange={(e) => { const file = e.target.files?.[0]; if (file) onAttachment(file); }} /></form></div>;
 }

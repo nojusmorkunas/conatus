@@ -173,18 +173,25 @@ export async function PATCH(
       : [];
     if (owned.length !== labelIds.length) return notFound();
 
-    await db.delete(taskLabels).where(eq(taskLabels.taskId, id));
-    if (labelIds.length) {
-      await db
-        .insert(taskLabels)
-        .values(labelIds.map((labelId) => ({ taskId: id, labelId })));
-    }
-
-    const [updated] = await db
-      .update(tasks)
-      .set({ updatedAt: new Date() })
-      .where(eq(tasks.id, id))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      // Updating the task first makes two label edits on it take turns.
+      const [updated] = await tx
+        .update(tasks)
+        .set({ updatedAt: new Date() })
+        .where(eq(tasks.id, id))
+        .returning();
+      // Everyone in a shared project puts their own labels on a task.
+      const ownLabels = tx.select({ id: labels.id }).from(labels).where(eq(labels.userId, user.id));
+      await tx
+        .delete(taskLabels)
+        .where(and(eq(taskLabels.taskId, id), inArray(taskLabels.labelId, ownLabels)));
+      if (labelIds.length) {
+        await tx
+          .insert(taskLabels)
+          .values(labelIds.map((labelId) => ({ taskId: id, labelId })));
+      }
+      return updated;
+    });
     const [withTaskLabels] = await withLabels([updated], user.id);
     // Labels are personal, so only the actor's devices care.
     notifyDevices(user);

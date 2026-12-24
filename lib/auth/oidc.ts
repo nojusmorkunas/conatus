@@ -40,7 +40,7 @@ export async function resolveOidcUser({
 }) {
   const identity = `${claims.iss} ${claims.sub}`;
   const [linked] = await db
-    .select({ id: users.id, username: users.username })
+    .select({ id: users.id, username: users.username, sessionVersion: users.sessionVersion })
     .from(users)
     .where(eq(users.oidcIdentity, identity))
     .limit(1);
@@ -51,7 +51,7 @@ export async function resolveOidcUser({
       .update(users)
       .set({ oidcIdentity: identity, updatedAt: new Date() })
       .where(and(eq(users.id, linkToUserId), isNull(users.oidcIdentity)))
-      .returning({ id: users.id, username: users.username });
+      .returning({ id: users.id, username: users.username, sessionVersion: users.sessionVersion });
     return user ?? null;
   }
   if (linked) return linked;
@@ -64,11 +64,12 @@ export async function resolveOidcUser({
     .limit(1);
   const username = taken ? `${base.slice(0, 23)}-${randomBytes(4).toString("hex")}` : base;
 
-  return enrollUser({
+  const user = await enrollUser({
     username,
     passwordHash: null,
     oidcIdentity: identity,
     timezone,
     skipInvite: true,
   });
+  return { ...user, sessionVersion: 0 };
 }

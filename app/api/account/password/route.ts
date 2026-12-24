@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
 
 import { invalid, unauthorized } from "@/lib/api/responses";
+import { signIn } from "@/auth";
 import { requireSessionUser } from "@/lib/auth/session";
+import { revokeSessions } from "@/lib/auth/session-version";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -19,7 +21,7 @@ export async function POST(request: Request) {
   }
 
   const [user] = await db
-    .select({ passwordHash: users.passwordHash })
+    .select({ username: users.username, passwordHash: users.passwordHash })
     .from(users)
     .where(eq(users.id, sessionUser.id))
     .limit(1);
@@ -37,13 +39,22 @@ export async function POST(request: Request) {
     );
   }
 
-  await db
-    .update(users)
-    .set({
-      passwordHash: await hashPassword(parsed.data.newPassword),
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, sessionUser.id));
+  const passwordHash = await hashPassword(parsed.data.newPassword);
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ passwordHash, updatedAt: new Date() })
+      .where(eq(users.id, sessionUser.id));
+    await revokeSessions(tx, sessionUser.id);
+  });
+
+  // This browser stays signed in, on a new cookie. If that fails the password
+  // has still changed, and the next page asks for it.
+  await signIn("credentials", {
+    username: user.username,
+    password: parsed.data.newPassword,
+    redirect: false,
+  }).catch((error) => console.error("sign-in after password change failed", error));
 
   return Response.json({ ok: true });
 }

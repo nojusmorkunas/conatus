@@ -330,6 +330,13 @@
       "when": 1794062034204,
       "tag": "0046_beta_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798072493154,
+      "tag": "0047_data_safety",
+      "breakpoints": true
     }
   ]
 }
