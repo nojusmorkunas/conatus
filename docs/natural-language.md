@@ -31,6 +31,8 @@ Numeric dates such as `15/9` are day-first unless the account's date format is M
 - `every 2nd Friday`, `the first Friday of every month`, `every last Friday`
 - `every 5th Monday` skips months without a fifth Monday
 
+A date next to a repeat says when it starts, before or after it: `every 3 days starting Friday`, `1 September every month`, `every day from tomorrow`. If the repeat doesn't fall on that date, the task starts on the next day it does.
+
 Replace `every` with `every!` to count from the completion date, such as
 `every! 3 days` or `every! 2nd Friday`. The Custom repeat dialog accepts these
 phrases and preserves rules entered through natural language.
@@ -45,8 +47,8 @@ phrases and preserves rules entered through natural language.
 - Month/year offsets keep the day where possible and clamp at month-end.
 - Morning and date-only reminders use **09:00**; afternoon uses **15:00**;
   evening and tonight use **18:00**. An explicit clock time overrides a day-part default.
-- A time without a date uses today. One due-date or repeat phrase is consumed;
-  the first wins. A deadline and reminder are separate fields.
+- A time without a date uses today. One due date and one repeat are consumed;
+  the first of each wins. A deadline and reminder are separate fields.
 - Reminder phrases create reminders, without implicitly assigning a due date.
   The composer uses the device's time zone; `/api/v1/tasks/quick-add` uses the
   account's time zone and requires `reminders:write` as well as `tasks:write`.

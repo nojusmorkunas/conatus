@@ -1,10 +1,10 @@
-import { and, count, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
 
 import { invalid, unauthorized } from "@/lib/api/responses";
 import { normalizeUsername, REGISTRATION_LOCK_ID } from "@/lib/auth/registration";
 import { requireSessionUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { users } from "@/lib/db/schema";
+import { projectCollaborators, projects, users } from "@/lib/db/schema";
 import { notifyDevices } from "@/lib/push";
 import { accountDeleteSchema, registerSchema } from "@/lib/validation";
 
@@ -48,6 +48,23 @@ export async function DELETE(request: Request) {
     return Response.json({ error: "Username does not match" }, { status: 400 });
   }
 
+  // Owned projects go with the account. In a shared one that would take other
+  // people's work with it, so the owner has to say what happens to it first.
+  const shared = await db
+    .selectDistinct({ id: projects.id, name: projects.name })
+    .from(projects)
+    .innerJoin(projectCollaborators, eq(projectCollaborators.projectId, projects.id))
+    .where(and(eq(projects.userId, sessionUser.id), isNull(projects.deletedAt)))
+    .orderBy(asc(projects.name));
+  if (shared.length) {
+    return Response.json(
+      {
+        error: `Other people still use ${shared.map((project) => `"${project.name}"`).join(", ")}. Remove them from the project or delete it first.`,
+      },
+      { status: 409 },
+    );
+  }
+
   // Keep the instance-admin invariant intact. The sole remaining account may
   // delete itself, which intentionally reopens first-user bootstrap.
   const deleted = await db.transaction(async (tx) => {
@@ -62,7 +79,6 @@ export async function DELETE(request: Request) {
     ]);
     if (account?.role === "admin" && totals.count > 1) return [];
 
-    // Owned projects cascade, intentionally removing access for collaborators.
     return tx
       .delete(users)
       .where(

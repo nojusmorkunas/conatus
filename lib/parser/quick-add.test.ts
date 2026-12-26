@@ -70,9 +70,21 @@ const cases: [string, Partial<QuickAddParse>][] = [
   ["sync every other monday", { content: "sync", dueDate: "2026-07-20", recurrence: "every other monday" }],
   // unrecognized "every ..." stays in content
   ["do it every so often", { content: "do it every so often" }],
-  // recurrence counts as the first date phrase
-  ["x every day tomorrow", { content: "x tomorrow", dueDate: "2026-07-14", recurrence: "every day" }],
-  ["x tomorrow every day", { content: "x every day", dueDate: "2026-07-15" }],
+  // a date next to a repeat is when it starts, in either order
+  ["x every day tomorrow", { content: "x", dueDate: "2026-07-15", recurrence: "every day" }],
+  ["x tomorrow every day", { content: "x", dueDate: "2026-07-15", recurrence: "every day" }],
+  ["pay rent 1 Aug every month at 9am", { content: "pay rent", dueDate: "2026-08-01", dueTime: "09:00", recurrence: "every month" }],
+  ["water plants every 3 days starting Friday p2", { content: "water plants", dueDate: "2026-07-17", recurrence: "every 3 days", priority: 2 }],
+  ["x every day starting on 20 July", { content: "x", dueDate: "2026-07-20", recurrence: "every day" }],
+  ["x every week from tomorrow", { content: "x", dueDate: "2026-07-15", recurrence: "every week" }],
+  // the start moves to the first day the repeat falls on, which can be the start itself
+  ["standup every Monday starting Friday", { content: "standup", dueDate: "2026-07-20", recurrence: "every monday" }],
+  ["standup every Monday starting 20 July", { content: "standup", dueDate: "2026-07-20", recurrence: "every monday" }],
+  ["sync 20 July every other monday", { content: "sync", dueDate: "2026-07-20", recurrence: "every other monday" }],
+  // the first repeat and the first date win; "starting" is only a date word next to a repeat
+  ["x every day every week", { content: "x every week", dueDate: "2026-07-14", recurrence: "every day" }],
+  ["x every day tomorrow Friday", { content: "x Friday", dueDate: "2026-07-15", recurrence: "every day" }],
+  ["project starting Friday", { content: "project starting", dueDate: "2026-07-17" }],
   // only first date phrase is consumed
   ["ship today tomorrow", { content: "ship tomorrow", dueDate: "2026-07-14" }],
   // times

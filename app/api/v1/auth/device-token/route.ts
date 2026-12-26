@@ -76,6 +76,7 @@ async function createDeviceToken(userId: string, deviceName: string) {
       tokenHash: generated.hash,
       prefix: generated.prefix,
       scopes: [...agentTokenScopes],
+      isDevice: true,
       expiresAt: null,
     })
     .returning({

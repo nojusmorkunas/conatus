@@ -45,5 +45,21 @@ jobs:
           target: ${{ matrix.target }}
           platforms: linux/amd64
           push: false
+          load: true
+          tags: conatus-ci:${{ matrix.target }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+      # The image builds fine without these files, so only running it shows that
+      # the app can be installed and opened offline. Serving them needs no database.
+      - name: Check that the image serves the installable app
+        if: matrix.target == 'run'
+        run: |
+          docker run -d --name conatus -p 3000:3000 \
+            -e DATABASE_URL=postgres://ci:ci@127.0.0.1:5432/ci -e AUTH_SECRET=ci \
+            -e S3_ENDPOINT=127.0.0.1 -e S3_PORT=9000 -e S3_ACCESS_KEY=ci -e S3_SECRET_KEY=ci -e S3_BUCKET=ci \
+            conatus-ci:run
+          for path in sw.js icon-192.png icon-512.png; do
+            curl -sSf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null "http://localhost:3000/$path" \
+              || { docker logs conatus; echo "::error::/$path is not served"; exit 1; }
+          done

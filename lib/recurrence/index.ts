@@ -238,3 +238,10 @@ export function firstOccurrence(rule: string, today: string): string {
     ? today
     : nextOccurrence(canonical, today, today);
 }
+
+// The due date a rule starts on when a start date was given alongside it: that
+// date itself when it fits the rule, else the next one that does.
+export function firstOccurrenceFrom(rule: string, start: string): string {
+  const first = firstOccurrence(rule, addDays(start, -1));
+  return first < start ? start : first;
+}

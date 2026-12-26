@@ -98,6 +98,11 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
+      # Attachment tests upload real files. The job's S3_* values above win over
+      # the ones in .env.example.
+      - name: Start attachment storage
+        run: docker compose --env-file .env.example up -d minio
+
       - name: Apply migrations
         run: npm run db:migrate
 

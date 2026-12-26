@@ -46,6 +46,8 @@ RUN addgroup --system --gid 1001 nodejs \
 
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Standalone output leaves these out: the service worker and the app icons.
+COPY --from=build --chown=nextjs:nodejs /app/public ./public
 
 EXPOSE 3000
 USER nextjs

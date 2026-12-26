@@ -23,6 +23,8 @@ export const users = pgTable(
     name: text("name"),
     image: text("image"),
     passwordHash: text("password_hash"),
+    // Raised to sign out every session issued before; see lib/auth/session-version.
+    sessionVersion: integer("session_version").notNull().default(0),
     // "<issuer> <sub>" of the linked OpenID Connect identity; see lib/auth/oidc.
     oidcIdentity: text("oidc_identity").unique(),
     emailVerified: timestamp("email_verified"),
@@ -74,6 +76,8 @@ export const apiTokens = pgTable("api_tokens", {
     .default(sql`'["legacy:full"]'::jsonb`),
   // null means every project the user can reach, including future ones.
   projectIds: jsonb("project_ids").$type<string[]>(),
+  // A phone's sign-in, which a password change ends. Tokens made in settings stay.
+  isDevice: boolean("is_device").notNull().default(false),
   expiresAt: timestamp("expires_at"),
   revokedAt: timestamp("revoked_at"),
   lastUsedAt: timestamp("last_used_at"),
@@ -270,9 +274,9 @@ export const tasks = pgTable(
   "tasks",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    // The creator. Not a foreign key: what someone added to a shared project
+    // stays there after they delete their account.
+    userId: uuid("user_id").notNull(),
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
@@ -313,7 +317,9 @@ export const tasks = pgTable(
     deletedAt: timestamp("deleted_at"),
     order: text("order").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    // Milliseconds, as clients and the sync cursor see it. Finer digits would be
+    // lost on the way out and make the cursor skip tasks.
+    updatedAt: timestamp("updated_at", { precision: 3 }).notNull().defaultNow(),
   },
   (table) => [
     index("tasks_project_completed_idx").on(
@@ -322,6 +328,9 @@ export const tasks = pgTable(
       table.completedAt.desc(),
       table.id,
     ),
+    // Read backwards for newest first. Declared descending, drizzle adds NULLS
+    // LAST, which "order by ... desc" can't use.
+    index("tasks_updated_idx").on(table.updatedAt, table.id),
   ],
 );
 
@@ -357,9 +366,8 @@ export const comments = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    // The author. Outlives their account, like tasks.userId.
+    userId: uuid("user_id").notNull(),
     content: text("content").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -376,9 +384,9 @@ export const comments = pgTable(
 // spec are a scope cut; add a nullable commentId column later if needed.
 export const attachments = pgTable("attachments", {
   id: uuid("id").primaryKey().defaultRandom(),
-  userId: uuid("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
+  // The uploader, and part of the file's storage key. Outlives their account,
+  // like tasks.userId.
+  userId: uuid("user_id").notNull(),
   taskId: uuid("task_id")
     .notNull()
     .references(() => tasks.id, { onDelete: "cascade" }),

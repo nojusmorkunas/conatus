@@ -76,7 +76,7 @@ export function AccountSettings({
     setNewPassword("");
     setConfirmPassword("");
     setPasswordExists(true);
-    setPasswordMessage("Password updated.");
+    setPasswordMessage("Password updated. Your other devices were signed out.");
   }
 
   async function deleteAccount(event: React.FormEvent<HTMLFormElement>) {
@@ -196,7 +196,7 @@ export function AccountSettings({
         <div>
           <h3 className="font-medium text-destructive">Danger zone</h3>
           <p className="text-sm text-muted-foreground">
-            Deleting your account permanently removes your projects and data. Collaborators will lose access to projects you own.
+            Deleting your account permanently removes your projects and data. Tasks and comments you added to other people&apos;s projects stay there.
           </p>
         </div>
         <div className="space-y-2">

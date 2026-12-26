@@ -10,11 +10,16 @@ import { users } from "@/lib/db/schema";
 import { checkLoginRateLimit } from "@/lib/auth/login-rate-limit";
 import { oidcProviderName, resolveOidcUser } from "@/lib/auth/oidc";
 import { verifyPassword } from "@/lib/auth/password";
+import { sessionUserId } from "@/lib/auth/session-version";
 import { credentialsSchema } from "@/lib/validation";
 
 declare module "next-auth" {
   interface Session {
     user: { id: string } & DefaultSession["user"];
+    version: number;
+  }
+  interface User {
+    sessionVersion?: number;
   }
 }
 
@@ -47,7 +52,7 @@ const providers: Provider[] = [
         return null;
       }
 
-      return { id: user.id, name: user.username };
+      return { id: user.id, name: user.username, sessionVersion: user.sessionVersion };
     },
   }),
 ];
@@ -74,7 +79,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       const databaseUser = await resolveOidcUser({
         claims: { ...profile, iss: profile.iss, sub: profile.sub },
-        linkToUserId: linking ? (await auth())?.user.id : undefined,
+        linkToUserId: linking ? (await sessionUserId(await auth())) ?? undefined : undefined,
         timezone:
           timezone && Intl.supportedValuesOf("timeZone").includes(timezone)
             ? timezone
@@ -85,10 +90,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // Auth.js builds the session token from this same object.
       user.id = databaseUser.id;
       user.name = databaseUser.username;
+      user.sessionVersion = databaseUser.sessionVersion;
       return true;
+    },
+    jwt({ token, user }) {
+      // Only a sign-in brings a user; a later refresh keeps the version it had.
+      if (user) token.sessionVersion = user.sessionVersion;
+      return token;
     },
     session({ session, token }) {
       session.user.id = token.sub!;
+      session.version = Number(token.sessionVersion ?? 0);
       return session;
     },
   },

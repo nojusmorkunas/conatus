@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 
 import { auth } from "@/auth";
 import { hashToken } from "@/lib/auth/api-token";
+import { sessionUserId } from "@/lib/auth/session-version";
 import { db } from "@/lib/db";
 import { apiTokens, users } from "@/lib/db/schema";
 
@@ -14,20 +15,9 @@ export type AuthenticatedActor = {
   authType: "session" | "token";
 };
 
-// A JWT session is trusted by signature alone, so a cookie can outlive the
-// user row it names (e.g. after a database reset). Confirm the user still
-// exists before any route acts on session.user.id.
 export async function requireSessionUser() {
-  const session = await auth();
-  if (!session) return null;
-
-  const [user] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-    .limit(1);
-
-  return user ? { id: user.id, projectIds: null } : null;
+  const id = await sessionUserId(await auth());
+  return id ? { id, projectIds: null } : null;
 }
 
 export async function requireApiActor(

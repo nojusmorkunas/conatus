@@ -59,10 +59,22 @@ services:
     command:
       - |
         while true; do
-          pg_dump -Fc -f "/backups/app-$$(date -u +%Y%m%dT%H%M%SZ).dump"
+          # A dump takes its final name only once it is complete, so a failed
+          # one never counts towards BACKUP_KEEP and pushes a good one out.
+          until pg_dump -Fc -f /backups/partial.dump; do
+            echo "Backup failed, trying again in 5 minutes" >&2
+            sleep 300
+          done
+          mv /backups/partial.dump "/backups/app-$$(date -u +%Y%m%dT%H%M%SZ).dump"
           ls -1t /backups/app-*.dump | tail -n +$$((BACKUP_KEEP + 1)) | xargs -r rm --
           sleep "$$BACKUP_INTERVAL"
         done
+    # Unhealthy once the newest complete dump is more than an hour overdue.
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name 'app-*.dump' -size +0 -mmin -$$((BACKUP_INTERVAL / 60 + 60)) | grep -q ."]
+      interval: 5m
+      start_period: 10m
+      start_interval: 10s
 
   migrate:
     image: ${CONATUS_IMAGE:-ghcr.io/nojusmorkunas/conatus}:${CONATUS_VERSION:-latest}-ops

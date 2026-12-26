@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { idempotencyKeys } from "@/lib/db/schema";
 
 const MAX_KEY_LENGTH = 200;
 const RETENTION_MS = 24 * 60 * 60 * 1000;
+// A request still unanswered after this long died with its server.
+const ABANDONED_MS = 2 * 60 * 1000;
 
 export async function withIdempotency(
   request: Request,
@@ -36,7 +38,13 @@ export async function withIdempotency(
         eq(idempotencyKeys.userId, options.userId),
         eq(idempotencyKeys.operation, operation),
         eq(idempotencyKeys.key, key),
-        lt(idempotencyKeys.expiresAt, new Date()),
+        or(
+          lt(idempotencyKeys.expiresAt, new Date()),
+          and(
+            isNull(idempotencyKeys.statusCode),
+            lt(idempotencyKeys.expiresAt, new Date(expiresAt.getTime() - ABANDONED_MS)),
+          ),
+        ),
       ),
     );
 
@@ -86,7 +94,19 @@ export async function withIdempotency(
     return Response.json(existing.responseBody, { status: existing.statusCode });
   }
 
-  const response = await handler();
+  // A failure is no answer to replay, so the client may retry with the same key.
+  const release = () => db.delete(idempotencyKeys).where(eq(idempotencyKeys.id, reservation.id));
+  let response: Response;
+  try {
+    response = await handler();
+  } catch (error) {
+    await release();
+    throw error;
+  }
+  if (response.status >= 500) {
+    await release();
+    return response;
+  }
   const responseBody = await response.clone().json().catch(() => ({ ok: response.ok }));
   await db
     .update(idempotencyKeys)

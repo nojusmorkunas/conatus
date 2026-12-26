@@ -3,6 +3,7 @@ import { and, eq, isNull, ne } from "drizzle-orm";
 import { invalid } from "@/lib/api/responses";
 import { hashToken } from "@/lib/auth/api-token";
 import { hashPassword } from "@/lib/auth/password";
+import { revokeSessions } from "@/lib/auth/session-version";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
 import { resetPasswordSchema } from "@/lib/validation";
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
         .update(users)
         .set({ passwordHash, updatedAt: now })
         .where(eq(users.id, resetToken.userId));
+      await revokeSessions(tx, resetToken.userId);
       await tx
         .delete(passwordResetTokens)
         .where(

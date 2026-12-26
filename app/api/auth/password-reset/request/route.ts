@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { invalid } from "@/lib/api/responses";
 import { hashToken } from "@/lib/auth/api-token";
-import { getRequestOrigin } from "@/lib/auth/origin";
+import { configuredOrigin } from "@/lib/auth/origin";
 import { normalizeEmail } from "@/lib/auth/registration";
 import { db } from "@/lib/db";
 import { passwordResetTokens, users } from "@/lib/db/schema";
@@ -63,9 +63,9 @@ export async function POST(request: Request) {
     });
 
     try {
-      const origin = getRequestOrigin(request);
+      const origin = configuredOrigin();
       if (!origin) {
-        throw new Error("Password reset origin is not configured");
+        throw new Error("Set PUBLIC_BASE_URL to send links by email");
       }
       const link = `${origin}/reset-password?token=${raw}`;
       await transporter.sendMail({
